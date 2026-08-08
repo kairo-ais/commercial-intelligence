@@ -1,0 +1,482 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum ItemKind {
+  QUOTE
+  PRODUCT
+  COMPETITOR
+  CONTENT
+  KOL
+  RISK
+  HYPOTHESIS
+  OPPORTUNITY
+}
+
+enum ClaimType {
+  FACT
+  VERBATIM
+  INFERENCE
+  HYPOTHESIS
+  VALIDATED_CONCLUSION
+}
+
+enum TriState {
+  YES
+  NO
+  UNKNOWN
+}
+
+enum RelationType {
+  SUPPORTS
+  CONTRADICTS
+  RELATED
+  EVIDENCE_FOR
+  EVIDENCE_AGAINST
+  SOLVES
+  COMPETES_WITH
+  MENTIONS
+  DERIVED_FROM
+}
+
+enum HypothesisStatus {
+  UNVERIFIED
+  PARTIALLY_VERIFIED
+  VERIFIED
+  REJECTED
+}
+
+enum OpportunityStage {
+  OBSERVE
+  VALIDATE
+  PRODUCT_TEST
+  ENTER
+  STOP
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  EXTREME
+}
+
+enum ContentCategory {
+  IDENTITY_RESONANCE
+  PAIN_POINT
+  STORY
+  TUTORIAL
+  CONTROVERSIAL
+  GROUP_MEME
+  PRODUCT_DEMO
+  OTHER
+}
+
+enum TagCategory {
+  NEED
+  PAIN
+  PURCHASE
+  AUDIENCE
+  SCENARIO
+  PRODUCT
+  CONTENT
+  RISK
+  PLATFORM
+  GENERAL
+}
+
+model ResearchProject {
+  id          String         @id @default(cuid())
+  name        String
+  slug        String         @unique
+  description String?
+  isActive    Boolean        @default(false)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  items       ResearchItem[]
+  sources     Source[]
+  tags        Tag[]
+  reports     WeeklyReport[]
+  auditLogs   AuditLog[]
+  imports     ImportJob[]
+}
+
+model ResearchItem {
+  id              String          @id @default(cuid())
+  projectId       String
+  kind            ItemKind
+  title           String
+  summary         String?
+  importanceScore Int             @default(0)
+  isDemo          Boolean         @default(false)
+  searchText      String          @default("")
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  deletedAt       DateTime?
+  project         ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  quote           UserQuote?
+  product         Product?
+  competitor      Competitor?
+  content         ContentRecord?
+  kol             KolProfile?
+  risk            PlatformRisk?
+  hypothesis      Hypothesis?
+  opportunity     Opportunity?
+  tags            ItemTag[]
+  sources         ItemSource[]
+  claims          Claim[]
+  outgoing        ItemRelation[]  @relation("outgoing")
+  incoming        ItemRelation[]  @relation("incoming")
+  auditLogs       AuditLog[]
+
+  @@index([projectId, kind])
+  @@index([projectId, isDemo])
+  @@index([projectId, createdAt])
+}
+
+model Source {
+  id          String          @id @default(cuid())
+  projectId   String
+  url         String
+  platform    String
+  title       String?
+  publisher   String?
+  publishedAt DateTime?
+  accessedAt  DateTime        @default(now())
+  rawExcerpt  String?
+  note        String?
+  project     ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items       ItemSource[]
+  claims      Claim[]
+
+  @@unique([projectId, url])
+  @@index([projectId, platform])
+}
+
+model ItemSource {
+  itemId   String
+  sourceId String
+  item     ResearchItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  source   Source       @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, sourceId])
+}
+
+model Tag {
+  id        String          @id @default(cuid())
+  projectId String
+  name      String
+  category  TagCategory     @default(GENERAL)
+  color     String?
+  project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items     ItemTag[]
+
+  @@unique([projectId, name])
+}
+
+model ItemTag {
+  itemId String
+  tagId  String
+  item   ResearchItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  tag    Tag          @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, tagId])
+}
+
+model ItemRelation {
+  id           String       @id @default(cuid())
+  sourceId     String
+  targetId     String
+  relationType RelationType
+  note         String?
+  createdAt    DateTime     @default(now())
+  source       ResearchItem @relation("outgoing", fields: [sourceId], references: [id], onDelete: Cascade)
+  target       ResearchItem @relation("incoming", fields: [targetId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, targetId, relationType])
+  @@index([targetId, relationType])
+}
+
+model Claim {
+  id         String       @id @default(cuid())
+  itemId     String
+  sourceId   String?
+  type       ClaimType
+  content    String
+  confidence Int?
+  createdAt  DateTime     @default(now())
+  item       ResearchItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  source     Source?      @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@index([itemId, type])
+}
+
+model UserQuote {
+  itemId           String       @id
+  sourcePlatform   String
+  authorAlias      String?
+  countryRegion    String?
+  originalText     String
+  translation      String?
+  scenario         String?
+  emotion          String?
+  coreNeed         String?
+  currentSolution  String?
+  complaint        String?
+  purchaseBehavior TriState     @default(UNKNOWN)
+  purchasedProduct String?
+  paymentRange     String?
+  worthInterview   TriState     @default(UNKNOWN)
+  notes            String?
+  capturedAt       DateTime     @default(now())
+  item             ResearchItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([sourcePlatform, countryRegion])
+  @@index([purchaseBehavior, worthInterview])
+}
+
+model Product {
+  itemId                 String       @id
+  productUrl             String?
+  platform               String?
+  category               String?
+  price                  Decimal?
+  currency               String?
+  estimatedCost          Decimal?
+  reviewCount            Int?
+  rating                 Float?
+  salesProxy             String?
+  coreSellingPoint       String?
+  purchaseReason         String?
+  frequentComplaint      String?
+  isCustomizable         TriState     @default(UNKNOWN)
+  isIdentityCoded        TriState     @default(UNKNOWN)
+  hasPrivacyNeed         TriState     @default(UNKNOWN)
+  hasAdultAttribute      TriState     @default(UNKNOWN)
+  logisticsDifficulty    Int          @default(0)
+  returnRisk             Int          @default(0)
+  supplyChainDifficulty  Int          @default(0)
+  marginPotential        Int          @default(0)
+  improvementOpportunity String?
+  demandScore            Int          @default(0)
+  purchaseEvidenceScore  Int          @default(0)
+  painScore              Int          @default(0)
+  solvabilityScore       Int          @default(0)
+  opportunityScore       Int          @default(0)
+  recordedAt             DateTime     @default(now())
+  item                   ResearchItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([opportunityScore])
+}
+
+model Competitor {
+  itemId             String       @id
+  website            String?
+  country            String?
+  foundedYear        Int?
+  positioning        String?
+  homepagePromise    String?
+  coreProducts       String?
+  priceBand          String?
+  coreCustomer       String?
+  identityCulture    TriState     @default(UNKNOWN)
+  hasMembership      TriState     @default(UNKNOWN)
+  hasCommunity       TriState     @default(UNKNOWN)
+  tiktok             String?
+  instagram          String?
+  xProfile           String?
+  reddit             String?
+  youtube            String?
+  trafficSources     String?
+  seoCharacteristics String?
+  advertising        String?
+  emailMarketing     String?
+  paymentMethods     String?
+  logistics          String?
+  strengths          String?
+  weaknesses         String?
+  monetizationThesis String?
+  learnableStructure String?
+  riskPoints         String?
+  item               ResearchItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+}
+
+model ContentRecord {
+  itemId            String          @id
+  platform          String
+  creator           String?
+  contentUrl        String?
+  title             String
+  firstThreeSeconds String?
+  topic             String?
+  format            String?
+  category          ContentCategory @default(OTHER)
+  views             Int?
+  likes             Int?
+  comments          Int?
+  saves             Int?
+  commentEmotion    String?
+  productShown      TriState        @default(UNKNOWN)
+  directSale        TriState        @default(UNKNOWN)
+  cta               String?
+  spreadReason      String?
+  copyableStructure String?
+  targetAudience    String?
+  recordedAt        DateTime        @default(now())
+  item              ResearchItem    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([platform, category])
+}
+
+model KolProfile {
+  itemId             String       @id
+  platform           String
+  profileUrl         String?
+  followers          Int?
+  contentDirection   String?
+  audienceProfile    String?
+  averageEngagement  Float?
+  commercialization  TriState     @default(UNKNOWN)
+  sponsoredFrequency String?
+  trustScore         Int          @default(0)
+  contact            String?
+  estimatedRate      String?
+  pastCollaborations String?
+  cooperationFit     Int          @default(0)
+  engagementQuality  Int          @default(0)
+  cooperationEase    Int          @default(0)
+  riskPenalty        Int          @default(0)
+  priorityScore      Int          @default(0)
+  riskPoints         String?
+  recordedAt         DateTime     @default(now())
+  item               ResearchItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([priorityScore])
+}
+
+model PlatformRisk {
+  itemId              String       @id
+  platformName        String
+  platformType        String?
+  website             String?
+  allowedContent      String?
+  prohibitedContent   String?
+  adRestrictions      String?
+  adultRestrictions   String?
+  paymentRestrictions String?
+  freezeRisk          String?
+  chargebackRisk      String?
+  countryRestrictions String?
+  privacyRequirements String?
+  riskLevel           RiskLevel    @default(MEDIUM)
+  lastVerifiedAt      DateTime?
+  sourceUrl           String?
+  notes               String?
+  item                ResearchItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([riskLevel])
+}
+
+model Hypothesis {
+  itemId             String             @id
+  name               String
+  description        String
+  hypothesisType     String?
+  currentConfidence  Int                @default(0)
+  verificationMethod String?
+  verificationCost   String?
+  verificationCycle  String?
+  verificationMetric String?
+  verificationResult String?
+  status             HypothesisStatus   @default(UNVERIFIED)
+  nextAction         String?
+  recordedAt         DateTime           @default(now())
+  item               ResearchItem       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  validations        ValidationRecord[]
+
+  @@index([status, currentConfidence])
+}
+
+model ValidationRecord {
+  id           String           @id @default(cuid())
+  hypothesisId String
+  method       String
+  cost         String?
+  cycle        String?
+  metric       String?
+  result       String
+  outcome      HypothesisStatus
+  recordedAt   DateTime         @default(now())
+  hypothesis   Hypothesis       @relation(fields: [hypothesisId], references: [itemId], onDelete: Cascade)
+
+  @@index([hypothesisId, recordedAt])
+}
+
+model Opportunity {
+  itemId                String           @id
+  opportunityName       String
+  userWho               String?
+  problem               String?
+  currentSolution       String?
+  whyCurrentBad         String?
+  possibleProduct       String?
+  demandScore           Int              @default(0)
+  purchaseEvidenceScore Int              @default(0)
+  painScore             Int              @default(0)
+  solvabilityScore      Int              @default(0)
+  totalScore            Int              @default(0)
+  evidenceCount         Int              @default(0)
+  risk                  String?
+  stage                 OpportunityStage @default(OBSERVE)
+  recordedAt            DateTime         @default(now())
+  item                  ResearchItem     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([totalScore, stage])
+}
+
+model WeeklyReport {
+  id          String          @id @default(cuid())
+  projectId   String
+  weekStart   DateTime
+  weekEnd     DateTime
+  content     String
+  generatedAt DateTime        @default(now())
+  project     ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, weekStart, weekEnd])
+}
+
+model AuditLog {
+  id        String          @id @default(cuid())
+  projectId String
+  itemId    String?
+  action    String
+  fieldName String?
+  oldValue  String?
+  newValue  String?
+  createdAt DateTime        @default(now())
+  project   ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  item      ResearchItem?   @relation(fields: [itemId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+}
+
+model ImportJob {
+  id           String          @id @default(cuid())
+  projectId    String
+  kind         ItemKind
+  fileName     String
+  rowCount     Int             @default(0)
+  successCount Int             @default(0)
+  errorCount   Int             @default(0)
+  errors       String?
+  createdAt    DateTime        @default(now())
+  project      ResearchProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
